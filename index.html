@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>chachaの草原クイズ</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.170.0"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --cat-cream: #fffaf0;
+      --cat-warm: #f6e7cb;
+      --cat-tabby-dark: #4a3629;
+      --cat-tabby-mid: #7a4b24;
+      --cat-honey: #f2b438;
+      --cat-honey-deep: #d88b1e;
+      --cat-mint: #3b9b64;
+      --cat-rose: #d64545;
+      --cat-shadow: rgba(58, 36, 16, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #8ecaf8;
+      font-family: "Hiragino Maru Gothic ProN", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      color: var(--cat-tabby-dark);
+    }
+
+    #scene-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* --- 猫耳＆肉球モチーフの共通パネル --- */
+    .cat-card {
+      position: relative;
+      background: linear-gradient(180deg, var(--cat-cream) 0%, var(--cat-warm) 100%);
+      border: 3px solid var(--cat-tabby-mid);
+      border-radius: 28px;
+      box-shadow: 0 16px 38px var(--cat-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.85);
+      padding: 28px 26px 24px;
+      max-width: 440px;
+      width: 92vw;
+      text-align: center;
+    }
+
+    /* 猫耳 */
+    .cat-card::before,
+    .cat-card::after {
+      content: "";
+      position: absolute;
+      top: -22px;
+      width: 44px;
+      height: 36px;
+      background: var(--cat-cream);
+      border: 3px solid var(--cat-tabby-mid);
+      border-bottom: none;
+      border-radius: 22px 22px 4px 4px;
+      z-index: -1;
+    }
+    .cat-card::before {
+      left: 34px;
+      transform: rotate(-18deg);
+    }
+    .cat-card::after {
+      right: 34px;
+      transform: rotate(18deg);
+    }
+
+    .paw-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ffe8b3;
+      border: 2px solid var(--cat-tabby-mid);
+      color: var(--cat-tabby-dark);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .game-title {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 5.2vw, 30px);
+      line-height: 1.3;
+      color: var(--cat-tabby-dark);
+      text-shadow: 0 2px 0 rgba(255, 255, 255, 0.9);
+    }
+
+    .game-subtitle {
+      margin: 0 0 22px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #654935;
+    }
+
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .cat-btn {
+      width: 100%;
+      max-width: 280px;
+      border: 3px solid var(--cat-tabby-dark);
+      border-radius: 999px;
+      padding: 13px 22px;
+      font-size: 16px;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 5px 0 var(--cat-tabby-dark);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+    }
+
+    .cat-btn:hover {
+      filter: brightness(1.03);
+    }
+
+    .cat-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 var(--cat-tabby-dark);
+    }
+
+    .cat-btn-start {
+      background: linear-gradient(180deg, #ffd15c 0%, var(--cat-honey) 100%);
+      color: #3a2008;
+      font-size: 18px;
+    }
+
+    .cat-btn-sub {
+      background: #fffdf9;
+      color: var(--cat-tabby-dark);
+      font-size: 15px;
+    }
+
+    .cat-btn-clear {
+      background: linear-gradient(180deg, #74dc9e 0%, var(--cat-mint) 100%);
+      color: #ffffff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    /* --- オーバーレイ画面（タイトル / クリアエンディング） --- */
+    .screen-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 500;
+      background: radial-gradient(circle at 50% 35%, rgba(255, 250, 235, 0.28), rgba(24, 38, 52, 0.36));
+    }
+
+    .screen-overlay.is-active {
+      display: flex;
+    }
+
+    /* --- プレイ中HUD --- */
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: none;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 400;
+      pointer-events: none;
+    }
+
+    .hud.is-active {
+      display: flex;
+    }
+
+    .hud-pill {
+      pointer-events: auto;
+      background: rgba(255, 250, 240, 0.92);
+      border: 2.5px solid var(--cat-tabby-mid);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--cat-tabby-dark);
+      box-shadow: 0 5px 14px var(--cat-shadow);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-right {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .hud-mini-btn {
+      background: rgba(255, 250, 240, 0.92);
+      border: 2.5px solid var(--cat-tabby-mid);
+      border-radius: 999px;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      font-weight: 800;
+      font-family: inherit;
+      color: var(--cat-tabby-dark);
+      cursor: pointer;
+      box-shadow: 0 5px 14px var(--cat-shadow);
+    }
+
+    .hud-mini-btn:hover {
+      background: #fff3d6;
+    }
+
+    .near-prompt {
+      position: fixed;
+      left: 50%;
+      bottom: 112px;
+      transform: translateX(-50%);
+      background: rgba(58, 36, 16, 0.9);
+      color: #fff8e2;
+      border: 2px solid #ffd15c;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 13.5px;
+      font-weight: 700;
+      z-index: 420;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+      pointer-events: none;
+    }
+
+    .near-prompt.is-visible {
+      display: block;
+    }
+
+    /* --- 操作方法モーダル --- */
+    .guide-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(22, 18, 14, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 10000;
+    }
+
+    .guide-backdrop.is-open {
+      display: flex;
+    }
+
+    .guide-list {
+      text-align: left;
+      margin: 12px 0 20px;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 9px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .guide-list li {
+      background: rgba(255, 255, 255, 0.72);
+      border: 1.5px dashed #b98a5a;
+      border-radius: 14px;
+      padding: 8px 12px;
+    }
+
+    .guide-list strong {
+      color: var(--cat-tabby-mid);
+    }
+
+    /* --- 失敗（不正解）バナー通知 --- */
+    .miss-banner {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: #fff2f2;
+      border: 2.5px solid var(--cat-rose);
+      color: #8b1e1e;
+      border-radius: 999px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 800;
+      z-index: 10001;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      box-shadow: 0 8px 22px rgba(139, 30, 30, 0.22);
+      white-space: nowrap;
+    }
+
+    .miss-banner.is-show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* クイズモーダル（quiz.js 内蔵）より少し猫っぽく調整 */
+    .sq-card {
+      border-radius: 24px !important;
+      border-width: 3px !important;
+      background: linear-gradient(180deg, #fffaf0 0%, #f8ebd2 100%) !important;
+    }
+
+    @media (max-width: 600px) {
+      .near-prompt {
+        bottom: 170px;
+        font-size: 12.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene-canvas"></canvas>
+
+  <!-- プレイ中HUD -->
+  <div class="hud" id="hud">
+    <div class="hud-pill" id="hud-progress">🐾 宝箱：0 / 10 正解</div>
+    <div class="hud-right">
+      <button type="button" class="hud-mini-btn" id="hud-guide-btn">🐾 操作方法</button>
+      <button type="button" class="hud-mini-btn" id="hud-title-btn">🏠 タイトルへ</button>
+    </div>
+  </div>
+
+  <div class="near-prompt" id="near-prompt">🐾 宝箱が近くにあるにゃ！クリック または [E] で開ける</div>
+
+  <!-- 不正解時の通知 -->
+  <div class="miss-banner" id="miss-banner">😿 残念、不正解だにゃ…！タイトルに戻るにゃ</div>
+
+  <!-- スタート画面（タイトル） -->
+  <section class="screen-overlay is-active" id="title-screen" aria-label="スタート画面">
+    <div class="cat-card">
+      <h1 class="game-title">🐱chachaの草原クイズ🐾</h1>
+      <p class="game-subtitle">
+        広大な草原に隠された<strong>10個の宝箱</strong>のクイズにぜんぶ正解しよう！<br />
+        1問でも間違えるとタイトルに戻っちゃうにゃ…！
+      </p>
+      <div class="btn-stack">
+        <button type="button" class="cat-btn cat-btn-start" id="start-btn">🐾 スタート</button>
+        <button type="button" class="cat-btn cat-btn-sub" id="guide-btn">📖 操作方法</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- クリアエンディング画面 -->
+  <section class="screen-overlay" id="ending-screen" aria-label="クリアエンディング">
+    <div class="cat-card">
+      <div class="paw-tag">🎉 10 / 10 全問正解達成！</div>
+      <h2 class="game-title">🐱 クリアにゃ！</h2>
+      <p class="game-subtitle" id="ending-summary">
+        10個の宝箱クイズをすべて正解したにゃ！<br />
+        にゃ〜♪
+      </p>
+      <div class="btn-stack">
+        <button type="button" class="cat-btn cat-btn-clear" id="retry-btn">🐾 もういちど遊ぶ</button>
+        <button type="button" class="cat-btn cat-btn-sub" id="ending-title-btn">🏠 タイトルに戻る</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 操作方法モーダル -->
+  <div class="guide-backdrop" id="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="cat-card">
+      <div class="paw-tag">🐾 操作ガイド</div>
+      <h2 class="game-title" id="guide-title">操作方法</h2>
+      <ul class="guide-list">
+        <li><strong>移動：</strong>WASD / 矢印キー（Shiftでダッシュ）、スマホは左スティック</li>
+        <li><strong>ジャンプ：</strong>Space キー、または右下の「ジャンプ」ボタン</li>
+        <li><strong>宝箱クイズ：</strong>宝箱をクリック／タップ、または近づいて E キー（か「開ける」ボタン）</li>
+        <li><strong>カメラ：</strong>ドラッグで回転、ホイール／ピンチでズーム、C で視点切替、R でリセット</li>
+        <li><strong>ルール：</strong>10個の宝箱にすべて正解でクリア！間違えるとタイトルへ戻るにゃ</li>
+      </ul>
+      <div class="btn-stack">
+        <button type="button" class="cat-btn cat-btn-start" id="close-guide-btn">🐾 わかったにゃ！</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { createSougen } from './sougen.js';
+    import { createTabbyCat } from './cat.js';
+    import { createCatMover, createCatCameraRig } from './move.js';
+    import { createQuizChests } from './quiz.js';
+    import { createMobileControls } from './mobile.js';
+
+    const canvas = document.getElementById('scene-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(
+      52,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      500
+    );
+
+    // 草原環境
+    const sougen = createSougen({
+      terrainSize: 180,
+      grassCount: 14000,
+      flowerCount: 900,
+      seed: 77315
+    });
+    scene.add(sougen.group);
+    scene.fog = new THREE.FogExp2(sougen.horizonColor.getHex(), 0.0055);
+
+    // キジトラ猫
+    const tabbyCat = createTabbyCat({ seed: 20261224 });
+    scene.add(tabbyCat.group);
+
+    // ゲーム状態（'title' | 'playing' | 'ending'）
+    let gameState = 'title';
+    let quizChests = null;
+    let quizSessionSeed = 90210;
+    let startTimestamp = 0;
+
+    // UI要素
+    const titleScreen = document.getElementById('title-screen');
+    const endingScreen = document.getElementById('ending-screen');
+    const endingSummary = document.getElementById('ending-summary');
+    const hudEl = document.getElementById('hud');
+    const hudProgressEl = document.getElementById('hud-progress');
+    const nearPromptEl = document.getElementById('near-prompt');
+    const missBannerEl = document.getElementById('miss-banner');
+    const guideModal = document.getElementById('guide-modal');
+
+    // 猫の移動コントローラー
+    const catMover = createCatMover({
+      catGroup: tabbyCat.group,
+      catUpdate: tabbyCat.update,
+      getTerrainHeight: sougen.getTerrainHeight,
+      startPos: { x: 0, z: 4, yaw: Math.PI },
+      maxRadius: 55,
+      autoRoam: true,
+      enableKeyboard: true,
+      onInteractNearChest: () => {
+        if (gameState === 'playing') {
+          openNearestChest();
+        }
+      }
+    });
+
+    // カメラコントローラー
+    const cameraRig = createCatCameraRig({
+      camera,
+      domElement: renderer.domElement,
+      targetObject: tabbyCat.group,
+      getTerrainHeight: sougen.getTerrainHeight,
+      distance: 4.5,
+      minDistance: 1.6,
+      maxDistance: 22,
+      yaw: 0.35,
+      pitch: 0.32,
+      targetHeight: 0.48
+    });
+
+    function findNearestChest(maxDist = 3.4) {
+      if (!quizChests) return null;
+      let best = null;
+      let bestDist = maxDist;
+      for (const c of quizChests.chests) {
+        if (c.solved) continue;
+        const d = Math.hypot(
+          c.root.position.x - tabbyCat.group.position.x,
+          c.root.position.z - tabbyCat.group.position.z
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+      return best;
+    }
+
+    function openNearestChest() {
+      const target = findNearestChest(3.6);
+      if (target && quizChests) {
+        quizChests.openChest(target);
+      }
+    }
+
+    // モバイルコントローラー
+    const mobileControls = createMobileControls({
+      visibility: 'auto',
+      catMover,
+      cameraRig,
+      getCameraYaw: () => cameraRig.getYaw(),
+      onInteractChest: () => {
+        if (gameState === 'playing') {
+          openNearestChest();
+        }
+      }
+    });
+    mobileControls.setVisible(false);
+
+    let missTimer = null;
+    function showMissAndReturnTitle() {
+      missBannerEl.classList.add('is-show');
+      if (missTimer) clearTimeout(missTimer);
+      missTimer = setTimeout(() => {
+        missBannerEl.classList.remove('is-show');
+      }, 2400);
+      setGameState('title');
+    }
+
+    function rebuildChests() {
+      if (quizChests) {
+        scene.remove(quizChests.group);
+        quizChests.dispose();
+        quizChests = null;
+      }
+
+      quizSessionSeed = (quizSessionSeed + 7919) % 1000000;
+      quizChests = createQuizChests({
+        getTerrainHeight: sougen.getTerrainHeight,
+        camera,
+        domElement: renderer.domElement,
+        count: 10,
+        seed: quizSessionSeed,
+        onAnswer: ({ isCorrect, solvedCount, totalCount }) => {
+          if (gameState !== 'playing') return;
+
+          if (!isCorrect) {
+            setTimeout(() => {
+              showMissAndReturnTitle();
+            }, 650);
+            return;
+          }
+
+          hudProgressEl.textContent = `🐾 宝箱：${solvedCount} / ${totalCount} 正解`;
+
+          if (solvedCount >= totalCount) {
+            const elapsedSec = Math.max(1, Math.round((performance.now() - startTimestamp) / 1000));
+            endingSummary.innerHTML = `
+              10個の宝箱クイズをぜんぶ正解したにゃ！（クリアタイム：<strong>${elapsedSec}秒</strong>）<br />
+              キジトラにゃんこも大喜びでしっぽをふっているにゃ〜♪
+            `;
+            setTimeout(() => {
+              setGameState('ending');
+            }, 650);
+          }
+        }
+      });
+
+      scene.add(quizChests.group);
+    }
+
+    function setGameState(nextState) {
+      gameState = nextState;
+
+      titleScreen.classList.toggle('is-active', nextState === 'title');
+      endingScreen.classList.toggle('is-active', nextState === 'ending');
+      hudEl.classList.toggle('is-active', nextState === 'playing');
+      nearPromptEl.classList.remove('is-visible');
+
+      if (nextState === 'title') {
+        mobileControls.setVisible(false);
+        if (quizChests) {
+          scene.remove(quizChests.group);
+          quizChests.dispose();
+          quizChests = null;
+        }
+        catMover.setPosition(0, 4, Math.PI);
+      } else if (nextState === 'playing') {
+        rebuildChests();
+        catMover.setPosition(0, 4, Math.PI);
+        hudProgressEl.textContent = '🐾 宝箱：0 / 10 正解';
+        startTimestamp = performance.now();
+        mobileControls.setVisible(true);
+      } else if (nextState === 'ending') {
+        mobileControls.setVisible(false);
+      }
+    }
+
+    // ボタンイベント
+    document.getElementById('start-btn').addEventListener('click', () => {
+      setGameState('playing');
+    });
+
+    document.getElementById('retry-btn').addEventListener('click', () => {
+      setGameState('playing');
+    });
+
+    document.getElementById('ending-title-btn').addEventListener('click', () => {
+      setGameState('title');
+    });
+
+    document.getElementById('hud-title-btn').addEventListener('click', () => {
+      setGameState('title');
+    });
+
+    const openGuide = () => guideModal.classList.add('is-open');
+    const closeGuide = () => guideModal.classList.remove('is-open');
+
+    document.getElementById('guide-btn').addEventListener('click', openGuide);
+    document.getElementById('hud-guide-btn').addEventListener('click', openGuide);
+    document.getElementById('close-guide-btn').addEventListener('click', closeGuide);
+    guideModal.addEventListener('click', (e) => {
+      if (e.target === guideModal) closeGuide();
+    });
+
+    // リサイズ対応
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // メインループ
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(0.1, clock.getDelta());
+      const elapsed = clock.elapsedTime;
+
+      sougen.update(elapsed, dt);
+
+      if (gameState === 'playing') {
+        mobileControls.update(elapsed, dt, cameraRig.getYaw());
+        catMover.update(elapsed, dt, cameraRig.getYaw());
+
+        if (quizChests) {
+          quizChests.update(elapsed, dt);
+          const near = findNearestChest(3.4);
+          nearPromptEl.classList.toggle('is-visible', Boolean(near));
+          mobileControls.setNearChest(Boolean(near));
+        }
+      } else {
+        catMover.update(elapsed, dt, cameraRig.getYaw());
+      }
+
+      cameraRig.update(elapsed, dt);
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ページ離脱時のクリーンアップ
+    window.addEventListener('beforeunload', () => {
+      if (quizChests) quizChests.dispose();
+      mobileControls.dispose();
+      cameraRig.dispose();
+      catMover.dispose();
+      tabbyCat.dispose();
+      sougen.dispose();
+      renderer.dispose();
+    });
+  </script>
+</body>
+</html>

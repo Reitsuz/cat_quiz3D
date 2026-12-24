@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>キジトラ猫（黒鼻・黄金色の耳内・繊細な顔造形） - Three.js</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #141210;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif;
+    }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      color: #f3ece2;
+      background: rgba(18, 15, 12, 0.72);
+      border: 1px solid rgba(255, 235, 205, 0.16);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      z-index: 10;
+    }
+    #hud strong { color: #e5b887; font-weight: 600; }
+    #err {
+      display: none;
+      position: fixed;
+      inset: 16px;
+      background: rgba(90, 18, 18, 0.92);
+      color: #fff;
+      padding: 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      white-space: pre-wrap;
+      z-index: 20;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <strong>キジトラ猫（黒鼻・黄金色の耳内・繊細な顔造形）</strong><br />
+    左ドラッグ：回転 / 右ドラッグ：平行移動 / スクロール：拡大・縮小
+  </div>
+  <div id="err"></div>
+
+  <script type="module">
+    const errBox = document.getElementById('err');
+    window.addEventListener('error', (e) => {
+      errBox.style.display = 'block';
+      errBox.textContent = 'エラーが発生しました:\n' + (e.message || e.error || '不明なエラー');
+    });
+
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // ---------------------------------------------------------
+    // 1. シーン・カメラ・レンダラー
+    // ---------------------------------------------------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x181512);
+    scene.fog = new THREE.FogExp2(0x181512, 0.038);
+
+    const camera = new THREE.PerspectiveCamera(
+      35,
+      window.innerWidth / window.innerHeight,
+      0.02,
+      100
+    );
+    camera.position.set(1.12, 0.62, 1.32);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 0.3;
+    controls.maxDistance = 6.0;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.target.set(0, 0.25, 0.04);
+
+    // ---------------------------------------------------------
+    // 2. ライティング
+    // ---------------------------------------------------------
+    scene.add(new THREE.HemisphereLight(0xffe8cc, 0x261a12, 0.92));
+
+    const keyLight = new THREE.DirectionalLight(0xffe4c2, 2.25);
+    keyLight.position.set(2.0, 3.4, 2.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 12;
+    const d = 1.6;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0003;
+    keyLight.shadow.normalBias = 0.012;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe6d6c3, 0.72);
+    fillLight.position.set(-1.6, 1.4, 2.0);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xd8c8b8, 0.88);
+    rimLight.position.set(-2.0, 2.0, -2.0);
+    scene.add(rimLight);
+
+    // ---------------------------------------------------------
+    // 3. 床
+    // ---------------------------------------------------------
+    function createFloorTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 1024;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#2a231d';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      for (let y = 0; y < 1024; y += 128) {
+        ctx.fillStyle = y % 256 === 0 ? '#2e261f' : '#261f19';
+        ctx.fillRect(0, y, 1024, 126);
+        ctx.fillStyle = '#17130f';
+        ctx.fillRect(0, y + 126, 1024, 2);
+      }
+      ctx.strokeStyle = 'rgba(255, 225, 190, 0.035)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 420; i++) {
+        const y = (i * 23) % 1024;
+        ctx.beginPath();
+        for (let x = 0; x <= 1024; x += 32) {
+          const wy = y + Math.sin(x * 0.01 + i) * 3;
+          if (x === 0) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(10, 64),
+      new THREE.MeshStandardMaterial({
+        map: createFloorTexture(),
+        roughness: 0.84,
+        metalness: 0.02
+      })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // ---------------------------------------------------------
+    // 4. ぼかしキジトラ毛並みテクスチャ（黒・灰色強め＋ブラウン混毛）
+    // ---------------------------------------------------------
+    function createSoftBlendedTabbyMaps() {
+      const w = 1024;
+      const h = 1024;
+      const rand = mulberry32(20261224);
+
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = w;
+      colorCanvas.height = h;
+      const ctx = colorCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = w;
+      bumpCanvas.height = h;
+      const bctx = bumpCanvas.getContext('2d');
+
+      const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+      baseGrad.addColorStop(0.0, '#4a3629');
+      baseGrad.addColorStop(0.5, '#5c4637');
+      baseGrad.addColorStop(1.0, '#6f6359');
+      ctx.fillStyle = baseGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 185; i++) {
+        const cx = rand() * w;
+        const cy = rand() * h;
+        const rx = 28 + rand() * 78;
+        const ry = 45 + rand() * 115;
+        const rMax = Math.max(rx, ry);
+
+        const g = ctx.createRadialGradient(cx, cy, rMax * 0.05, cx, cy, rMax);
+        const kind = i % 5;
+        if (kind === 0 || kind === 1) {
+          g.addColorStop(0.0, 'rgba(14, 11, 10, 0.36)');
+          g.addColorStop(0.55, 'rgba(24, 19, 16, 0.16)');
+          g.addColorStop(1.0, 'rgba(24, 19, 16, 0)');
+        } else if (kind === 2 || kind === 3) {
+          g.addColorStop(0.0, 'rgba(150, 148, 144, 0.34)');
+          g.addColorStop(0.6, 'rgba(122, 120, 116, 0.15)');
+          g.addColorStop(1.0, 'rgba(122, 120, 116, 0)');
+        } else {
+          g.addColorStop(0.0, 'rgba(122, 78, 46, 0.20)');
+          g.addColorStop(0.65, 'rgba(104, 68, 40, 0.07)');
+          g.addColorStop(1.0, 'rgba(104, 68, 40, 0)');
+        }
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(rx / rMax, ry / rMax);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rMax, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (let s = 0; s < 18; s++) {
+        const baseX = (s + 0.5) * (w / 18);
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.filter = 'blur(7px)';
+        ctx.strokeStyle = s % 2 === 0 ? 'rgba(12, 10, 9, 0.34)' : 'rgba(68, 64, 60, 0.28)';
+        ctx.lineWidth = 15;
+        ctx.beginPath();
+        for (let y = 0; y <= h; y += 24) {
+          const wave = Math.sin(y * 0.012 + s * 1.1) * 14;
+          const x = baseX + wave;
+          if (y === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const hairColors = [
+        'rgba(14, 11, 10, 0.34)',
+        'rgba(154, 152, 148, 0.34)',
+        'rgba(96, 94, 92, 0.30)',
+        'rgba(22, 18, 16, 0.30)',
+        'rgba(122, 78, 46, 0.22)',
+        'rgba(176, 172, 166, 0.24)'
+      ];
+
+      for (let i = 0; i < 7000; i++) {
+        const px = rand() * w;
+        const py = rand() * h;
+        const len = 5 + rand() * 8;
+        const angle = Math.PI * 0.48 + Math.sin(px * 0.012 + py * 0.008) * 0.22 + (rand() - 0.5) * 0.25;
+        const dx = Math.cos(angle) * len;
+        const dy = Math.sin(angle) * len;
+
+        ctx.strokeStyle = hairColors[i % hairColors.length];
+        ctx.lineWidth = 0.9 + rand() * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + dx, py + dy);
+        ctx.stroke();
+
+        bctx.strokeStyle = rand() > 0.5 ? 'rgba(210,210,210,0.18)' : 'rgba(60,60,60,0.18)';
+        bctx.lineWidth = 1.0;
+        bctx.beginPath();
+        bctx.moveTo(px, py);
+        bctx.lineTo(px + dx, py + dy);
+        bctx.stroke();
+      }
+
+      const finalCanvas = document.createElement('canvas');
+      finalCanvas.width = w;
+      finalCanvas.height = h;
+      const fctx = finalCanvas.getContext('2d');
+      fctx.filter = 'blur(0.7px)';
+      fctx.drawImage(colorCanvas, 0, 0);
+
+      const map = new THREE.CanvasTexture(finalCanvas);
+      map.wrapS = THREE.RepeatWrapping;
+      map.wrapT = THREE.RepeatWrapping;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = THREE.RepeatWrapping;
+      bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.anisotropy = 8;
+
+      return { map, bumpMap };
+    }
+
+    const { map: tabbyMap, bumpMap: tabbyBump } = createSoftBlendedTabbyMaps();
+
+    const furMat = new THREE.MeshStandardMaterial({
+      map: tabbyMap,
+      bumpMap: tabbyBump,
+      bumpScale: 0.009,
+      roughness: 0.86,
+      metalness: 0.01
+    });
+
+    // 耳の中：黄金色っぽい温かみのあるゴールド系
+    const innerEarMat = new THREE.MeshStandardMaterial({
+      color: 0xd8a648,
+      bumpMap: tabbyBump,
+      bumpScale: 0.004,
+      roughness: 0.62,
+      metalness: 0.08
+    });
+
+    // 鼻先：黒色
+    const noseMat = new THREE.MeshStandardMaterial({
+      color: 0x141110,
+      roughness: 0.34,
+      metalness: 0.05
+    });
+
+    const pawPadMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1615,
+      roughness: 0.68
+    });
+
+    // ---------------------------------------------------------
+    // 5. 連続チューブジオメトリ
+    // ---------------------------------------------------------
+    function buildContinuousTube(points, tubularSegments, radialSegments, radiusFn, material, capEnd = true) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const geo = new THREE.TubeGeometry(curve, tubularSegments, 1, radialSegments, false);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const ringCount = radialSegments + 1;
+
+      for (let i = 0; i <= tubularSegments; i++) {
+        const t = i / tubularSegments;
+        const center = curve.getPointAt(t);
+        const r = Math.max(0.0004, radiusFn(t));
+        for (let j = 0; j < ringCount; j++) {
+          const idx = i * ringCount + j;
+          const u = j / radialSegments;
+          const vx = pos.getX(idx) - center.x;
+          const vy = pos.getY(idx) - center.y;
+          const vz = pos.getZ(idx) - center.z;
+          pos.setXYZ(idx, center.x + vx * r, center.y + vy * r, center.z + vz * r);
+          if (uv) uv.setXY(idx, u * 1.5, t * 2.0);
+        }
+      }
+
+      if (capEnd) {
+        const endCenter = curve.getPointAt(1);
+        const endRingStart = tubularSegments * ringCount;
+        for (let j = 0; j < ringCount; j++) {
+          const idx = endRingStart + j;
+          pos.setXYZ(
+            idx,
+            endCenter.x * 0.999 + pos.getX(idx) * 0.001,
+            endCenter.y * 0.999 + pos.getY(idx) * 0.001,
+            endCenter.z * 0.999 + pos.getZ(idx) * 0.001
+          );
+        }
+      }
+
+      if (uv) uv.needsUpdate = true;
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return { mesh, curve, geo };
+    }
+
+    // ---------------------------------------------------------
+    // 6. 猫の組み立て（＋Z 前方向）
+    // ---------------------------------------------------------
+    const cat = new THREE.Group();
+    scene.add(cat);
+
+    // --- 胴体：複数パーツの組み合わせ ---
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 0.275, 0.02);
+    cat.add(torsoGroup);
+
+    const mainTorso = buildContinuousTube(
+      [
+        new THREE.Vector3(0, 0.008, -0.175),
+        new THREE.Vector3(0, 0.022, -0.065),
+        new THREE.Vector3(0, 0.024, 0.045),
+        new THREE.Vector3(0, 0.012, 0.145)
+      ],
+      36,
+      28,
+      (t) => {
+        const chest = Math.exp(-Math.pow((t - 0.68) * 3.4, 2)) * 0.022;
+        const waist = -Math.exp(-Math.pow((t - 0.36) * 3.8, 2)) * 0.016;
+        const rear = Math.exp(-Math.pow((t - 0.08) * 3.6, 2)) * 0.015;
+        return 0.106 + chest + waist + rear;
+      },
+      furMat
+    );
+    mainTorso.mesh.scale.set(0.84, 0.96, 1.0);
+    torsoGroup.add(mainTorso.mesh);
+
+    const chestGeo = new THREE.SphereGeometry(0.118, 36, 28);
+    {
+      const pos = chestGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setXYZ(i, pos.getX(i) * 0.86, pos.getY(i) * 0.94, pos.getZ(i) * 1.18);
+      }
+      chestGeo.computeVertexNormals();
+    }
+    const chestMesh = new THREE.Mesh(chestGeo, furMat);
+    chestMesh.position.set(0, 0.012, 0.085);
+    chestMesh.castShadow = true;
+    chestMesh.receiveShadow = true;
+    torsoGroup.add(chestMesh);
+
+    const pelvisGeo = new THREE.SphereGeometry(0.115, 36, 28);
+    {
+      const pos = pelvisGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setXYZ(i, pos.getX(i) * 0.9, pos.getY(i) * 0.92, pos.getZ(i) * 1.12);
+      }
+      pelvisGeo.computeVertexNormals();
+    }
+    const pelvisMesh = new THREE.Mesh(pelvisGeo, furMat);
+    pelvisMesh.position.set(0, 0.01, -0.115);
+    pelvisMesh.castShadow = true;
+    pelvisMesh.receiveShadow = true;
+    torsoGroup.add(pelvisMesh);
+
+    const spineRidge = buildContinuousTube(
+      [
+        new THREE.Vector3(0, 0.088, -0.17),
+        new THREE.Vector3(0, 0.105, -0.055),
+        new THREE.Vector3(0, 0.106, 0.055),
+        new THREE.Vector3(0, 0.088, 0.14)
+      ],
+      24,
+      16,
+      (t) => 0.048 * Math.sin(t * Math.PI) + 0.018,
+      furMat
+    );
+    spineRidge.mesh.scale.set(0.95, 0.62, 1.0);
+    torsoGroup.add(spineRidge.mesh);
+
+    const torsoParts = [mainTorso.mesh, chestMesh, pelvisMesh, spineRidge.mesh].map((m) => {
+      const arr = m.geometry.attributes.position.array;
+      const copy = new Float32Array(arr.length);
+      copy.set(arr);
+      return {
+        mesh: m,
+        posAttr: m.geometry.attributes.position,
+        basePos: copy
+      };
+    });
+
+    // --- 首 ---
+    const neckTube = buildContinuousTube(
+      [
+        new THREE.Vector3(0, 0.055, 0.14),
+        new THREE.Vector3(0, 0.115, 0.188),
+        new THREE.Vector3(0, 0.182, 0.228)
+      ],
+      20,
+      22,
+      (t) => 0.09 * (1 - t * 0.2) + Math.sin(t * Math.PI) * 0.005,
+      furMat
+    );
+    neckTube.mesh.scale.set(0.84, 1.0, 0.94);
+    torsoGroup.add(neckTube.mesh);
+
+    // --- 顔：腫れ感のない引き締まった輪郭に、鼻筋・目元・口元の細部を作り込み ---
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.448, 0.236);
+    cat.add(headGroup);
+
+    const headGeo = new THREE.SphereGeometry(0.105, 72, 56);
+    {
+      const pos = headGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
+
+        const nx = x / 0.105;
+        const ny = y / 0.105;
+        const nz = z / 0.105;
+
+        // 腫れ感のない引き締まった猫の頭蓋・頬・マズル比率
+        x *= 0.87;
+        y *= 0.92;
+        z *= 1.045;
+
+        // 目元の自然な凹みと眉弓の繊細な立体感
+        if (nz > 0.2 && ny > -0.22 && ny < 0.5) {
+          const eyeDist = Math.hypot((Math.abs(nx) - 0.42) * 1.48, (ny - 0.14) * 1.7);
+          if (eyeDist < 0.78) {
+            z -= (1 - eyeDist / 0.78) * 0.0085;
+          }
+          const browDist = Math.hypot((Math.abs(nx) - 0.42) * 1.5, (ny - 0.34) * 2.4);
+          if (browDist < 0.75) {
+            z += (1 - browDist / 0.75) * 0.003;
+          }
+        }
+
+        // 鼻筋〜マズル（中央の鼻筋稜線を繊細に立たせつつ腫れ感は抑える）
+        if (nz > 0.18 && ny < 0.24 && ny > -0.75) {
+          const f = Math.pow((nz - 0.18) / 0.82, 1.38);
+          const ridge = Math.exp(-Math.pow(nx * 4.6, 2));
+          x *= 1 - f * (0.46 - ridge * 0.05);
+          z += f * 0.03 * (0.62 + ridge * 0.38);
+          if (ny < 0) {
+            y = y * (1 - f * 0.18) - f * 0.0035;
+          }
+        }
+
+        // 頬〜あごラインをすっきり引き締め
+        if (ny < 0.06) {
+          x *= 1 - Math.min(0.3, Math.max(0, -ny) * 0.3);
+        }
+
+        pos.setXYZ(i, x, y, z);
+      }
+      headGeo.computeVertexNormals();
+    }
+    const headMesh = new THREE.Mesh(headGeo, furMat);
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    headGroup.add(headMesh);
+
+    // 鼻先（黒色・小鼻の立体感を少しだけ付けた自然な形）
+    const noseGeo = new THREE.SphereGeometry(0.0118, 22, 18);
+    {
+      const pos = noseGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i) * 1.16;
+        let y = pos.getY(i) * 0.76;
+        let z = pos.getZ(i) * 0.82;
+        if (z > 0 && Math.abs(x) > 0.004) {
+          y -= 0.0012;
+        }
+        pos.setXYZ(i, x, y, z);
+      }
+      noseGeo.computeVertexNormals();
+    }
+    const nose = new THREE.Mesh(noseGeo, noseMat);
+    nose.position.set(0, -0.013, 0.133);
+    headGroup.add(nose);
+
+    // 口元のライン
+    const mouthCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, -0.032, 0.123),
+      new THREE.Vector3(-0.007, -0.026, 0.131),
+      new THREE.Vector3(0, -0.024, 0.133),
+      new THREE.Vector3(0.007, -0.026, 0.131),
+      new THREE.Vector3(0.02, -0.032, 0.123)
+    ]);
+    const mouthLine = new THREE.Mesh(
+      new THREE.TubeGeometry(mouthCurve, 16, 0.0013, 6, false),
+      new THREE.MeshBasicMaterial({ color: 0x141110 })
+    );
+    headGroup.add(mouthLine);
+
+    // 目：右目（side = +1）は閉じ、左目（side = -1）は開く
+    const irisMat = new THREE.MeshStandardMaterial({
+      color: 0x98c24a,
+      roughness: 0.18,
+      metalness: 0.04
+    });
+    const slitMat = new THREE.MeshBasicMaterial({ color: 0x070605 });
+    const linerMat = new THREE.MeshStandardMaterial({
+      color: 0x141110,
+      roughness: 0.65
+    });
+    const closedLidMat = new THREE.MeshStandardMaterial({
+      map: tabbyMap,
+      bumpMap: tabbyBump,
+      bumpScale: 0.008,
+      roughness: 0.85
+    });
+    const glossMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.45
+    });
+
+    const openPupils = [];
+    [-1, 1].forEach((side) => {
+      const isRightEye = side === 1;
+      const singleEye = new THREE.Group();
+      singleEye.position.set(side * 0.039, 0.015, 0.08);
+      singleEye.rotation.y = side * 0.34;
+      singleEye.rotation.x = -0.05;
+
+      if (!isRightEye) {
+        const eyeball = new THREE.Mesh(new THREE.SphereGeometry(0.0195, 24, 22), irisMat);
+        eyeball.scale.set(1.06, 0.96, 0.66);
+        singleEye.add(eyeball);
+
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 16, 16), slitMat);
+        pupil.scale.set(0.26, 1.18, 0.45);
+        pupil.position.set(0, 0, 0.0125);
+        singleEye.add(pupil);
+        openPupils.push(pupil);
+
+        const gloss = new THREE.Mesh(new THREE.SphereGeometry(0.02, 16, 14), glossMat);
+        gloss.scale.set(1.06, 0.96, 0.66);
+        singleEye.add(gloss);
+
+        const topLiner = new THREE.Mesh(
+          new THREE.TorusGeometry(0.02, 0.0021, 8, 22, Math.PI),
+          linerMat
+        );
+        topLiner.scale.set(1.06, 0.96, 0.66);
+        topLiner.rotation.z = Math.PI;
+        topLiner.position.set(0, 0.001, 0.002);
+        singleEye.add(topLiner);
+
+        const botLiner = new THREE.Mesh(
+          new THREE.TorusGeometry(0.02, 0.0014, 8, 22, Math.PI),
+          linerMat
+        );
+        botLiner.scale.set(1.06, 0.96, 0.66);
+        botLiner.position.set(0, -0.001, 0.002);
+        singleEye.add(botLiner);
+      } else {
+        const lidDomeGeo = new THREE.SphereGeometry(0.02, 22, 18);
+        lidDomeGeo.scale(1.08, 0.52, 0.62);
+        const lidDome = new THREE.Mesh(lidDomeGeo, closedLidMat);
+        lidDome.position.set(0, 0.001, 0.003);
+        singleEye.add(lidDome);
+
+        const closedCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.02, -0.001, 0.012),
+          new THREE.Vector3(-0.0095, -0.003, 0.0145),
+          new THREE.Vector3(0, -0.0035, 0.015),
+          new THREE.Vector3(0.0095, -0.003, 0.0145),
+          new THREE.Vector3(0.02, -0.001, 0.012)
+        ]);
+        const closedLine = new THREE.Mesh(
+          new THREE.TubeGeometry(closedCurve, 14, 0.0016, 6, false),
+          linerMat
+        );
+        singleEye.add(closedLine);
+      }
+
+      headGroup.add(singleEye);
+    });
+
+    // 耳（大きめ・広め・内側は黄金色）
+    function createSlimEar(side) {
+      const earPivot = new THREE.Group();
+      earPivot.position.set(side * 0.068, 0.08, -0.006);
+      earPivot.rotation.z = -side * 0.36;
+      earPivot.rotation.x = 0.12;
+      earPivot.rotation.y = -side * 0.16;
+
+      const outerGeo = new THREE.ConeGeometry(0.047, 0.112, 22, 8);
+      outerGeo.scale(1.02, 1.0, 0.36);
+      const pos = outerGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const normY = (y + 0.056) / 0.112;
+        pos.setZ(i, pos.getZ(i) - Math.pow(normY, 1.5) * 0.01);
+      }
+      outerGeo.computeVertexNormals();
+      const outerEar = new THREE.Mesh(outerGeo, furMat);
+      outerEar.position.y = 0.044;
+      outerEar.castShadow = true;
+      earPivot.add(outerEar);
+
+      const innerGeo = new THREE.ConeGeometry(0.029, 0.08, 16);
+      innerGeo.scale(0.92, 1.0, 0.22);
+      const innerEar = new THREE.Mesh(innerGeo, innerEarMat);
+      innerEar.position.set(0, 0.038, 0.008);
+      earPivot.add(innerEar);
+
+      return earPivot;
+    }
+
+    const leftEar = createSlimEar(-1);
+    const rightEar = createSlimEar(1);
+    headGroup.add(leftEar, rightEar);
+
+    // ヒゲ（垂れ下がり）
+    const whiskers = [];
+    const whiskerMat = new THREE.MeshStandardMaterial({
+      color: 0xf2e6d5,
+      roughness: 0.35
+    });
+    [-1, 1].forEach((side) => {
+      for (let w = 0; w < 4; w++) {
+        const yOff = -0.021 - w * 0.0055;
+        const zOff = 0.112 - w * 0.003;
+        const pts = [
+          new THREE.Vector3(side * 0.021, yOff, zOff),
+          new THREE.Vector3(side * 0.072, yOff - 0.014 - w * 0.002, zOff - 0.009),
+          new THREE.Vector3(side * 0.136, yOff - 0.036 - w * 0.005, zOff - 0.03)
+        ];
+        const { mesh } = buildContinuousTube(
+          pts,
+          12,
+          6,
+          (t) => 0.0013 * (1 - t * 0.8),
+          whiskerMat
+        );
+        headGroup.add(mesh);
+        whiskers.push({ mesh, side, idx: w });
+      }
+    });
+
+    // --- 4本脚：後ろ脚を内側＆骨盤・胴体に深く密着、手先大きめ ---
+    function createContinuousLeg({ isFront, side }) {
+      const legGroup = new THREE.Group();
+      const xPos = side * (isFront ? 0.07 : 0.062);
+      const zPos = isFront ? 0.135 : -0.095;
+      legGroup.position.set(xPos, 0, zPos);
+
+      const pts = isFront
+        ? [
+            new THREE.Vector3(0, 0.265, 0.005),
+            new THREE.Vector3(0, 0.165, -0.006),
+            new THREE.Vector3(0, 0.082, 0.004),
+            new THREE.Vector3(0, 0.021, 0.016),
+            new THREE.Vector3(0, 0.012, 0.048)
+          ]
+        : [
+            new THREE.Vector3(0, 0.285, 0.045),
+            new THREE.Vector3(0, 0.25, 0.008),
+            new THREE.Vector3(0, 0.172, -0.022),
+            new THREE.Vector3(0, 0.085, -0.002),
+            new THREE.Vector3(0, 0.021, 0.018),
+            new THREE.Vector3(0, 0.012, 0.05)
+          ];
+
+      const radiusFn = (t) => {
+        if (isFront) {
+          if (t < 0.35) return 0.046 - t * 0.028;
+          if (t < 0.78) return 0.035 - (t - 0.35) * 0.024;
+          return 0.0285 + Math.sin(((t - 0.78) / 0.22) * Math.PI) * 0.0055;
+        } else {
+          if (t < 0.45) return 0.078 - t * 0.042;
+          if (t < 0.82) return 0.054 - (t - 0.45) * 0.042;
+          return 0.0305 + Math.sin(((t - 0.82) / 0.18) * Math.PI) * 0.0055;
+        }
+      };
+
+      const { mesh: limbMesh } = buildContinuousTube(pts, 32, 20, radiusFn, furMat);
+      limbMesh.scale.set(0.94, 1.0, 1.06);
+      legGroup.add(limbMesh);
+
+      const toeZBase = isFront ? 0.05 : 0.052;
+      const padZBase = isFront ? 0.03 : 0.032;
+
+      for (let idx = 0; idx < 4; idx++) {
+        const norm = (idx - 1.5) / 1.5;
+        const toeGeo = new THREE.SphereGeometry(0.0112, 10, 10);
+        toeGeo.scale(0.92, 0.78, 1.24);
+        const toe = new THREE.Mesh(toeGeo, furMat);
+        toe.position.set(
+          norm * 0.0175,
+          0.011,
+          toeZBase - Math.abs(norm) * 0.0045
+        );
+        toe.castShadow = true;
+        toe.receiveShadow = true;
+        legGroup.add(toe);
+      }
+
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), pawPadMat);
+      pad.scale.set(1.05, 0.3, 1.15);
+      pad.position.set(0, 0.0045, padZBase);
+      legGroup.add(pad);
+
+      return legGroup;
+    }
+
+    const legs = [
+      createContinuousLeg({ isFront: true, side: -1 }),
+      createContinuousLeg({ isFront: true, side: 1 }),
+      createContinuousLeg({ isFront: false, side: -1 }),
+      createContinuousLeg({ isFront: false, side: 1 })
+    ];
+    legs.forEach((l) => cat.add(l));
+
+    // --- しっぽ ---
+    const tailBasePoints = [
+      new THREE.Vector3(0, 0.285, -0.145),
+      new THREE.Vector3(0, 0.305, -0.215),
+      new THREE.Vector3(0, 0.335, -0.275),
+      new THREE.Vector3(0, 0.375, -0.325),
+      new THREE.Vector3(0, 0.415, -0.36)
+    ];
+
+    const tailTubeSegs = 40;
+    const tailRadSegs = 20;
+    const tailRadiusFn = (t) => 0.038 * (1 - t * 0.42) + Math.sin(t * Math.PI) * 0.003;
+
+    const { mesh: tailMesh } = buildContinuousTube(
+      tailBasePoints,
+      tailTubeSegs,
+      tailRadSegs,
+      tailRadiusFn,
+      furMat
+    );
+    cat.add(tailMesh);
+
+    const tailPosAttr = tailMesh.geometry.attributes.position;
+    const tailBasePositions = new Float32Array(tailPosAttr.array.length);
+    tailBasePositions.set(tailPosAttr.array);
+
+    // ---------------------------------------------------------
+    // 7. アニメーションループ
+    // ---------------------------------------------------------
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      const breath = Math.sin(t * 1.8);
+      for (const part of torsoParts) {
+        const { posAttr, basePos } = part;
+        for (let i = 0; i < posAttr.count; i++) {
+          const bx = basePos[i * 3];
+          const by = basePos[i * 3 + 1];
+          const bz = basePos[i * 3 + 2];
+
+          const frontRatio = Math.max(0, Math.min(1, (bz + 0.22) / 0.44));
+          const breathExpand = 1 + breath * 0.015 * (0.4 + 0.6 * frontRatio);
+          const lateralSway = Math.sin(t * 1.15 - frontRatio * 1.4) * 0.005 * frontRatio;
+
+          posAttr.setXYZ(i, bx * breathExpand + lateralSway, by * breathExpand, bz);
+        }
+        posAttr.needsUpdate = true;
+        part.mesh.geometry.computeVertexNormals();
+      }
+      torsoGroup.position.y = 0.275 + breath * 0.002;
+
+      const neckSwayY = Math.sin(t * 0.65) * 0.14 + Math.sin(t * 1.35) * 0.025;
+      const neckPitchX = Math.sin(t * 0.85) * 0.045 + 0.025;
+      neckTube.mesh.rotation.y = neckSwayY * 0.45;
+      neckTube.mesh.rotation.x = neckPitchX * 0.45;
+
+      headGroup.rotation.y = neckSwayY;
+      headGroup.rotation.x = neckPitchX;
+      headGroup.rotation.z = Math.cos(t * 0.55) * 0.04;
+      headGroup.position.y = 0.448 + breath * 0.0022;
+
+      leftEar.rotation.x = 0.12 + Math.max(0, Math.sin(t * 2.6)) * 0.05;
+      rightEar.rotation.x = 0.12 + Math.max(0, Math.sin(t * 2.6 + 2.0)) * 0.06;
+
+      const pupilScaleX = 0.26 + Math.sin(t * 0.7) * 0.045;
+      openPupils.forEach((p) => {
+        p.scale.x = pupilScaleX;
+      });
+
+      whiskers.forEach(({ mesh, side, idx }) => {
+        mesh.rotation.y = Math.sin(t * 2.1 + idx * 0.6) * 0.022 * side;
+      });
+
+      for (let i = 0; i < tailPosAttr.count; i++) {
+        const bx = tailBasePositions[i * 3];
+        const by = tailBasePositions[i * 3 + 1];
+        const bz = tailBasePositions[i * 3 + 2];
+
+        const along = Math.min(1, Math.max(0, (-0.145 - bz) / 0.215));
+        const sway = Math.sin(t * 2.1 - along * 2.4) * 0.032 * Math.pow(along, 1.3);
+        const lift = Math.cos(t * 1.6 - along * 1.9) * 0.016 * Math.pow(along, 1.2);
+
+        tailPosAttr.setXYZ(i, bx + sway, by + lift, bz);
+      }
+      tailPosAttr.needsUpdate = true;
+      tailMesh.geometry.computeVertexNormals();
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ---------------------------------------------------------
+    // 8. リサイズ対応
+    // ---------------------------------------------------------
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

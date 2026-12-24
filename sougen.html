@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>広大な草原と明るい雲の空 - Three.js</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #7ec4f5;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif;
+    }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      color: #1b2832;
+      background: rgba(255, 252, 246, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      z-index: 10;
+    }
+    #hud strong { color: #2b6cb0; font-weight: 700; }
+    #err {
+      display: none;
+      position: fixed;
+      inset: 16px;
+      background: rgba(90, 18, 18, 0.92);
+      color: #fff;
+      padding: 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      white-space: pre-wrap;
+      z-index: 20;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <strong>広大な草原（雲アリの明るい空）</strong><br />
+    左ドラッグ：回転 / 右ドラッグ：平行移動 / スクロール：拡大・縮小
+  </div>
+  <div id="err"></div>
+
+  <script type="module">
+    const errBox = document.getElementById('err');
+    window.addEventListener('error', (e) => {
+      errBox.style.display = 'block';
+      errBox.textContent = 'エラーが発生しました:\n' + (e.message || e.error || '不明なエラー');
+    });
+
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // ---------------------------------------------------------
+    // 1. シーン・カメラ・レンダラー（広大な視界と明るい大気フォグ）
+    // ---------------------------------------------------------
+    const skyHorizonColor = new THREE.Color(0xcbe8ff);
+    const scene = new THREE.Scene();
+    scene.background = skyHorizonColor.clone();
+    scene.fog = new THREE.FogExp2(0xcbe8ff, 0.0052);
+
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      450
+    );
+    camera.position.set(0, 2.4, 8.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 1.0;
+    controls.maxDistance = 65.0;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.target.set(0, 1.4, -12);
+
+    // ---------------------------------------------------------
+    // 2. 明るい昼間のライティング
+    // ---------------------------------------------------------
+    const hemiLight = new THREE.HemisphereLight(0xdff2ff, 0x6c8c3b, 1.25);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff6e5, 2.4);
+    sunLight.position.set(38, 52, -28);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 180;
+    const sd = 45;
+    sunLight.shadow.camera.left = -sd;
+    sunLight.shadow.camera.right = sd;
+    sunLight.shadow.camera.top = sd;
+    sunLight.shadow.camera.bottom = -sd;
+    sunLight.shadow.bias = -0.0004;
+    scene.add(sunLight);
+
+    // ---------------------------------------------------------
+    // 3. 明るい空（グラデーションスカイドーム＋太陽）
+    // ---------------------------------------------------------
+    const skyGeo = new THREE.SphereGeometry(280, 48, 32);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x4aa3f0) },
+        midColor: { value: new THREE.Color(0x8ecaf8) },
+        bottomColor: { value: new THREE.Color(0xdaf0ff) },
+        sunDir: { value: sunLight.position.clone().normalize() }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 bottomColor;
+        uniform vec3 sunDir;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.32, h));
+          col = mix(col, topColor, smoothstep(0.32, 0.92, h));
+          float sunAmt = max(dot(dir, sunDir), 0.0);
+          col += vec3(1.0, 0.96, 0.85) * pow(sunAmt, 64.0) * 0.55;
+          col += vec3(1.0, 0.94, 0.78) * pow(sunAmt, 8.0) * 0.14;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+    // ---------------------------------------------------------
+    // 4. 雲（立体的な白い雲群・風でゆっくり流れる）
+    // ---------------------------------------------------------
+    const cloudGroup = new THREE.Group();
+    scene.add(cloudGroup);
+
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      metalness: 0.0
+    });
+
+    const cloudRand = mulberry32(88421);
+    const clouds = [];
+
+    for (let c = 0; c < 26; c++) {
+      const singleCloud = new THREE.Group();
+      const puffs = 5 + Math.floor(cloudRand() * 6);
+      for (let p = 0; p < puffs; p++) {
+        const pr = 3.2 + cloudRand() * 4.5;
+        const puffGeo = new THREE.SphereGeometry(pr, 16, 12);
+        puffGeo.scale(1.25, 0.68, 1.05);
+        const puff = new THREE.Mesh(puffGeo, cloudMat);
+        puff.position.set(
+          (p - puffs * 0.5) * 4.2 + (cloudRand() - 0.5) * 2.5,
+          (cloudRand() - 0.5) * 1.6,
+          (cloudRand() - 0.5) * 3.0
+        );
+        singleCloud.add(puff);
+      }
+
+      const angle = (c / 26) * Math.PI * 2 + cloudRand() * 0.3;
+      const dist = 28 + cloudRand() * 110;
+      singleCloud.position.set(
+        Math.cos(angle) * dist,
+        18 + cloudRand() * 24,
+        Math.sin(angle) * dist - 20
+      );
+      const sc = 0.85 + cloudRand() * 1.1;
+      singleCloud.scale.setScalar(sc);
+      cloudGroup.add(singleCloud);
+      clouds.push({
+        mesh: singleCloud,
+        speed: 0.35 + cloudRand() * 0.45,
+        baseY: singleCloud.position.y,
+        phase: cloudRand() * Math.PI * 2
+      });
+    }
+
+    // ---------------------------------------------------------
+    // 5. 広大な草原の地形（180m × 180m、なだらかな丘陵と起伏）
+    // ---------------------------------------------------------
+    function getTerrainHeight(x, z) {
+      const gentle =
+        Math.sin(x * 0.025) * Math.cos(z * 0.022) * 2.4 +
+        Math.sin(x * 0.06 + z * 0.045) * 0.85;
+      const farHills =
+        Math.max(0, Math.hypot(x, z) - 35) * 0.022 *
+        (0.6 + 0.4 * Math.sin(x * 0.015 - z * 0.012));
+      return gentle + farHills;
+    }
+
+    const terrainSize = 180;
+    const terrainSegs = 160;
+    const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const tPos = terrainGeo.attributes.position;
+    const tColors = new Float32Array(tPos.count * 3);
+    const cLush = new THREE.Color(0x6da63a);
+    const cMeadow = new THREE.Color(0x88b846);
+    const cSunlit = new THREE.Color(0xa6c852);
+
+    const terrainRand = mulberry32(41902);
+    for (let i = 0; i < tPos.count; i++) {
+      const x = tPos.getX(i);
+      const z = tPos.getZ(i);
+      const y = getTerrainHeight(x, z);
+      tPos.setY(i, y);
+
+      const mixFactor = Math.min(1, Math.max(0, (y + 2.5) / 7.5));
+      const col = cLush.clone().lerp(cMeadow, mixFactor);
+      if (terrainRand() > 0.65) col.lerp(cSunlit, 0.28);
+      tColors[i * 3] = col.r;
+      tColors[i * 3 + 1] = col.g;
+      tColors[i * 3 + 2] = col.b;
+    }
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+    terrainGeo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.0
+    });
+    const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+    terrain.receiveShadow = true;
+    scene.add(terrain);
+
+    // ---------------------------------------------------------
+    // 6. 風にそよぐ草むら（InstancedMesh で広範囲に配置）
+    // ---------------------------------------------------------
+    const bladeGeo = new THREE.ConeGeometry(0.055, 0.68, 4, 3);
+    bladeGeo.translate(0, 0.34, 0);
+    // 頂点を少し前傾させて自然な草のカーブを作る
+    const bPos = bladeGeo.attributes.position;
+    for (let i = 0; i < bPos.count; i++) {
+      const by = bPos.getY(i);
+      const ratio = by / 0.68;
+      bPos.setZ(i, bPos.getZ(i) + ratio * ratio * 0.14);
+    }
+    bladeGeo.computeVertexNormals();
+
+    const grassCount = 14000;
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.0
+    });
+    const grassInst = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
+    grassInst.receiveShadow = true;
+
+    const grassRand = mulberry32(77315);
+    const dummy = new THREE.Object3D();
+    const grassData = [];
+    const gColor = new THREE.Color();
+
+    for (let i = 0; i < grassCount; i++) {
+      // カメラ周辺から広範囲（半径約58m以内）に分布
+      const radius = Math.pow(grassRand(), 0.68) * 58;
+      const theta = grassRand() * Math.PI * 2;
+      const gx = Math.cos(theta) * radius;
+      const gz = Math.sin(theta) * radius - 8;
+      const gy = getTerrainHeight(gx, gz);
+
+      const scaleY = 0.65 + grassRand() * 0.95;
+      const scaleXZ = 0.75 + grassRand() * 0.65;
+      const rotY = grassRand() * Math.PI * 2;
+
+      dummy.position.set(gx, gy - 0.03, gz);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(scaleXZ, scaleY, scaleXZ);
+      dummy.updateMatrix();
+      grassInst.setMatrixAt(i, dummy.matrix);
+
+      gColor.setHSL(
+        0.22 + (grassRand() - 0.5) * 0.04,
+        0.52 + grassRand() * 0.18,
+        0.36 + grassRand() * 0.16
+      );
+      grassInst.setColorAt(i, gColor);
+
+      grassData.push({
+        x: gx,
+        y: gy - 0.03,
+        z: gz,
+        rotY,
+        scaleXZ,
+        scaleY,
+        phase: grassRand() * Math.PI * 2
+      });
+    }
+    grassInst.instanceMatrix.needsUpdate = true;
+    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+    scene.add(grassInst);
+
+    // ---------------------------------------------------------
+    // 7. ところどころに咲く小さな野花
+    // ---------------------------------------------------------
+    const flowerCount = 900;
+    const flowerGeo = new THREE.DodecahedronGeometry(0.065, 0);
+    const flowerMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.6
+    });
+    const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
+    const fRand = mulberry32(90512);
+    const fPalette = [0xfff8d6, 0xffe46b, 0xffffff, 0xffd6e0];
+    const fCol = new THREE.Color();
+
+    for (let i = 0; i < flowerCount; i++) {
+      const radius = Math.pow(fRand(), 0.7) * 52;
+      const theta = fRand() * Math.PI * 2;
+      const fx = Math.cos(theta) * radius;
+      const fz = Math.sin(theta) * radius - 8;
+      const fy = getTerrainHeight(fx, fz) + 0.36 + fRand() * 0.18;
+
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(fRand() * 0.4, fRand() * Math.PI * 2, fRand() * 0.4);
+      dummy.scale.setScalar(0.7 + fRand() * 0.75);
+      dummy.updateMatrix();
+      flowerInst.setMatrixAt(i, dummy.matrix);
+
+      fCol.setHex(fPalette[i % fPalette.length]);
+      flowerInst.setColorAt(i, fCol);
+    }
+    flowerInst.instanceMatrix.needsUpdate = true;
+    if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
+    scene.add(flowerInst);
+
+    // ---------------------------------------------------------
+    // 8. アニメーションループ（雲の流れ＋草原の風）
+    // ---------------------------------------------------------
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      // 雲をゆっくり流す
+      for (const cl of clouds) {
+        cl.mesh.position.x += cl.speed * 0.016;
+        if (cl.mesh.position.x > 140) cl.mesh.position.x = -140;
+        cl.mesh.position.y = cl.baseY + Math.sin(t * 0.35 + cl.phase) * 0.45;
+      }
+
+      // 草が風にそよぐ波打ち（近〜中景を中心に更新して軽快さを維持）
+      const updateLimit = Math.min(grassCount, 4500);
+      for (let i = 0; i < updateLimit; i++) {
+        const g = grassData[i];
+        const wind =
+          Math.sin(t * 1.8 + g.x * 0.14 + g.z * 0.11 + g.phase) * 0.16 +
+          Math.cos(t * 1.1 + g.x * 0.06) * 0.06;
+        dummy.position.set(g.x, g.y, g.z);
+        dummy.rotation.set(wind, g.rotY, wind * 0.45);
+        dummy.scale.set(g.scaleXZ, g.scaleY, g.scaleXZ);
+        dummy.updateMatrix();
+        grassInst.setMatrixAt(i, dummy.matrix);
+      }
+      grassInst.instanceMatrix.needsUpdate = true;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ---------------------------------------------------------
+    // 9. リサイズ対応
+    // ---------------------------------------------------------
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
